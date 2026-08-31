@@ -2,7 +2,7 @@ import { drawSheet, type GameAssets } from "./assets";
 import { ENEMIES, PROP_DEFS, TILE, WORLD } from "./content";
 import type { Sim } from "./sim";
 
-export type Cam = { x: number; y: number; shakeX: number; shakeY: number };
+export type Cam = { x: number; y: number; shakeX: number; shakeY: number; shakeRot: number };
 
 export function viewSize(canvas: HTMLCanvasElement) {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -30,10 +30,10 @@ export function drawWorld(
   ctx.fillStyle = "#0b0c0e";
   ctx.fillRect(0, 0, w, h);
 
-  const ox = Math.floor(w / 2 - cam.x + cam.shakeX);
-  const oy = Math.floor(h / 2 - cam.y + cam.shakeY);
   ctx.save();
-  ctx.translate(ox, oy);
+  ctx.translate(w / 2, h / 2);
+  if (cam.shakeRot) ctx.rotate(cam.shakeRot);
+  ctx.translate(-Math.floor(cam.x) + cam.shakeX, -Math.floor(cam.y) + cam.shakeY);
 
   const x0 = Math.max(0, ((cam.x - w / 2) / TILE) | 0);
   const y0 = Math.max(0, ((cam.y - h / 2) / TILE) | 0);
@@ -120,24 +120,26 @@ export function drawWorld(
     items.push({
       y: e.y + 10,
       draw: () => {
+        const ex = e.x + e.kbX;
+        const ey = e.y + e.kbY;
         ctx.save();
         ctx.globalAlpha = 0.2;
         ctx.fillStyle = "#000";
         ctx.beginPath();
-        ctx.ellipse(e.x, e.y + 10, def.draw * 0.22, 5, 0, 0, Math.PI * 2);
+        ctx.ellipse(ex, ey + 10, def.draw * 0.22, 5, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
-        if (e.flash > 0) ctx.filter = "brightness(2.4)";
+        if (e.flash > 0) ctx.filter = "brightness(2.6) saturate(0.4)";
         const sheet = assets[def.sheet];
         const flip = e.x > sim.player.x && e.kind !== "ghost";
-        drawSheet(ctx, sheet, e.frame | 0, e.x, e.y - 6, def.draw, def.draw, flip);
+        drawSheet(ctx, sheet, e.frame | 0, ex, ey - 6, def.draw, def.draw, flip);
         ctx.filter = "none";
         if (e.kind === "boss" || e.kind === "elite") {
           const bw = def.draw * 0.8;
           ctx.fillStyle = "rgba(0,0,0,0.45)";
-          ctx.fillRect(e.x - bw / 2, e.y - def.draw * 0.62, bw, 4);
+          ctx.fillRect(ex - bw / 2, ey - def.draw * 0.62, bw, 4);
           ctx.fillStyle = e.kind === "boss" ? "#c45c4a" : "#d5d0c6";
-          ctx.fillRect(e.x - bw / 2, e.y - def.draw * 0.62, bw * Math.max(0, e.hp / e.maxHp), 4);
+          ctx.fillRect(ex - bw / 2, ey - def.draw * 0.62, bw * Math.max(0, e.hp / e.maxHp), 4);
         }
       },
     });
@@ -147,17 +149,21 @@ export function drawWorld(
   items.push({
     y: p.y + 12,
     draw: () => {
+      const px = p.x + p.kbX;
+      const py = p.y + p.kbY;
       ctx.save();
       ctx.globalAlpha = 0.22;
       ctx.fillStyle = "#000";
       ctx.beginPath();
-      ctx.ellipse(p.x, p.y + 12, 12, 5, 0, 0, Math.PI * 2);
+      ctx.ellipse(px, py + 12, 12, 5, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
       if (p.invuln > 0 && Math.floor(p.invuln * 18) % 2 === 0) ctx.globalAlpha = 0.45;
+      if (p.flash > 0) ctx.filter = "brightness(2.8) saturate(0.2)";
       const row = p.facing;
       const frame = row * 4 + p.frame;
-      drawSheet(ctx, assets.player, frame, p.x, p.y - 8, 52, 52);
+      drawSheet(ctx, assets.player, frame, px, py - 8, 52, 52);
+      ctx.filter = "none";
       ctx.globalAlpha = 1;
     },
   });
@@ -184,6 +190,11 @@ export function drawWorld(
   ctx.globalAlpha = 1;
 
   ctx.restore();
+
+  if (sim.player.flash > 0) {
+    ctx.fillStyle = `rgba(196, 92, 74, ${Math.min(0.2, sim.player.flash * 1.6)})`;
+    ctx.fillRect(0, 0, w, h);
+  }
 }
 
 export function drawStick(

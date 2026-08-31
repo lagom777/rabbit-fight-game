@@ -8,6 +8,7 @@ export type SaveData = {
   lastKills: number;
   lastLevel: number;
   muted: boolean;
+  shake: boolean;
 };
 
 const empty: SaveData = {
@@ -18,6 +19,7 @@ const empty: SaveData = {
   lastKills: 0,
   lastLevel: 1,
   muted: false,
+  shake: true,
 };
 
 export function loadSave(): SaveData {
@@ -25,7 +27,13 @@ export function loadSave(): SaveData {
     const raw = localStorage.getItem(KEY);
     if (!raw) return { ...empty };
     const parsed = JSON.parse(raw) as Partial<SaveData>;
-    return { ...empty, ...parsed, version: 1 };
+    return {
+      ...empty,
+      ...parsed,
+      version: 1,
+      muted: parsed.muted ?? false,
+      shake: parsed.shake !== false,
+    };
   } catch {
     return { ...empty };
   }
@@ -49,6 +57,7 @@ export function recordRun(time: number, kills: number, level: number, muted: boo
     lastKills: kills,
     lastLevel: level,
     muted,
+    shake: prev.shake !== false,
   };
   writeSave(next);
   return next;

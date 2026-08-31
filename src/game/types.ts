@@ -35,6 +35,7 @@ export type HudSnapshot = {
   kills: number;
   choices: UpgradeDef[];
   muted: boolean;
+  shake: boolean;
   bestTime: number;
   bestKills: number;
   lastTime: number;

@@ -17,7 +17,7 @@ export class Engine {
   save: SaveData = loadSave();
   screen: Screen = "boot";
   choices: UpgradeDef[] = [];
-  cam: Cam = { x: WORLD / 2, y: WORLD / 2, shakeX: 0, shakeY: 0 };
+  cam: Cam = { x: WORLD / 2, y: WORLD / 2, shakeX: 0, shakeY: 0, shakeRot: 0 };
   raf = 0;
   last = 0;
   running = false;
@@ -98,6 +98,12 @@ export class Engine {
     this.pushHud();
   }
 
+  toggleShake() {
+    this.save.shake = !this.save.shake;
+    writeSave(this.save);
+    this.pushHud();
+  }
+
   private finish(won: boolean) {
     this.audio.stopDrone();
     if (won) this.audio.win();
@@ -123,6 +129,8 @@ export class Engine {
     }
 
     if (this.screen === "playing") {
+      this.reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+      this.sim.juiceEnabled = this.save.shake !== false && !this.reduced;
       this.sim.step(this.input.moveX, this.input.moveY, dt);
       for (const ev of this.sim.events) {
         if (ev.type === "shoot") this.audio.shoot();
@@ -142,13 +150,16 @@ export class Engine {
     const k = 1 - Math.exp(-10 * dt);
     this.cam.x += (p.x - this.cam.x) * k;
     this.cam.y += (p.y - this.cam.y) * k;
-    if (!this.reduced && this.screen === "playing") {
+    if (this.sim.juiceEnabled && this.screen === "playing") {
       const shake = this.sim.trauma * this.sim.trauma;
-      this.cam.shakeX = (Math.random() * 2 - 1) * 14 * shake;
-      this.cam.shakeY = (Math.random() * 2 - 1) * 14 * shake;
+      const t = performance.now() * 0.001;
+      this.cam.shakeX = noise1(t * 18.2, 1) * 17 * shake + this.sim.kickX;
+      this.cam.shakeY = noise1(t * 16.4, 2) * 15 * shake + this.sim.kickY;
+      this.cam.shakeRot = noise1(t * 13.1, 3) * 0.038 * shake;
     } else {
       this.cam.shakeX = 0;
       this.cam.shakeY = 0;
+      this.cam.shakeRot = 0;
     }
 
     const { w, h, dpr } = viewSize(this.canvas);
@@ -182,6 +193,7 @@ export class Engine {
       kills: this.sim.kills,
       choices: this.choices,
       muted: this.save.muted,
+      shake: this.save.shake !== false,
       bestTime: this.save.bestTime,
       bestKills: this.save.bestKills,
       lastTime: this.save.lastTime,
@@ -210,4 +222,9 @@ export class Engine {
       },
     };
   }
+}
+
+function noise1(t: number, seed: number) {
+  const x = Math.sin(t * 12.9898 + seed * 78.233) * 43758.5453;
+  return (x - Math.floor(x)) * 2 - 1;
 }

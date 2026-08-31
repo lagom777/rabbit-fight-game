@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Pause, Play, Volume2, VolumeX } from "lucide-react";
+import { Pause, Play, Vibrate, VibrateOff, Volume2, VolumeX } from "lucide-react";
 import { SignedIn, SignedOut, UserButton } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { cn } from "@/lib/utils";
@@ -18,6 +18,7 @@ const idleHud: HudSnapshot = {
   kills: 0,
   choices: [],
   muted: false,
+  shake: true,
   bestTime: 0,
   bestKills: 0,
   lastTime: 0,
@@ -69,6 +70,7 @@ export function GameApp() {
           hud={hud}
           onStart={() => engineRef.current?.startRun()}
           onMute={() => engineRef.current?.toggleMute()}
+          onShake={() => engineRef.current?.toggleShake()}
         />
       ) : null}
 
@@ -85,7 +87,9 @@ export function GameApp() {
           onResume={() => engineRef.current?.togglePause()}
           onTitle={() => engineRef.current?.goTitle()}
           muted={hud.muted}
+          shake={hud.shake}
           onMute={() => engineRef.current?.toggleMute()}
+          onShake={() => engineRef.current?.toggleShake()}
         />
       ) : null}
 
@@ -151,10 +155,12 @@ function TitleScreen({
   hud,
   onStart,
   onMute,
+  onShake,
 }: {
   hud: HudSnapshot;
   onStart: () => void;
   onMute: () => void;
+  onShake: () => void;
 }) {
   return (
     <div className="absolute inset-0 z-20 overflow-y-auto bg-bg">
@@ -167,6 +173,14 @@ function TitleScreen({
         <header className="flex items-center justify-between">
           <p className="text-xs tracking-[0.22em] text-muted uppercase">survive the night</p>
           <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={onShake}
+              className="grid size-11 place-items-center rounded-xl border border-border text-muted"
+              aria-label={hud.shake ? "화면 흔들림 끄기" : "화면 흔들림 켜기"}
+            >
+              {hud.shake ? <Vibrate className="size-4" /> : <VibrateOff className="size-4" />}
+            </button>
             <button
               type="button"
               onClick={onMute}
@@ -283,12 +297,16 @@ function PauseMenu({
   onResume,
   onTitle,
   muted,
+  shake,
   onMute,
+  onShake,
 }: {
   onResume: () => void;
   onTitle: () => void;
   muted: boolean;
+  shake: boolean;
   onMute: () => void;
+  onShake: () => void;
 }) {
   return (
     <div className="absolute inset-0 z-30 grid place-items-center bg-bg/70 px-4">
@@ -301,6 +319,9 @@ function PauseMenu({
           </button>
           <button type="button" onClick={onMute} className="h-12 rounded-2xl border border-border text-sm">
             {muted ? "소리 켜기" : "소리 끄기"}
+          </button>
+          <button type="button" onClick={onShake} className="h-12 rounded-2xl border border-border text-sm">
+            {shake ? "화면 흔들림 끄기" : "화면 흔들림 켜기"}
           </button>
           <button type="button" onClick={onTitle} className="h-12 rounded-2xl border border-border text-sm text-muted">
             첫 화면

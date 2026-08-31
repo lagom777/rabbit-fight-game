@@ -30,6 +30,8 @@ export type Actor = {
   sepX: number;
   sepY: number;
   dashT: number;
+  kbX: number;
+  kbY: number;
 };
 
 export type Bullet = {
@@ -101,6 +103,9 @@ export type Player = {
   fireCd: number;
   novaCd: number;
   regenAcc: number;
+  flash: number;
+  kbX: number;
+  kbY: number;
 };
 
 const HASH = 96;
@@ -130,6 +135,9 @@ export class Sim {
   dead = false;
   hitstop = 0;
   trauma = 0;
+  kickX = 0;
+  kickY = 0;
+  juiceEnabled = true;
   stacks: Record<UpgradeId, number> = {
     damage: 0,
     firerate: 0,
@@ -175,6 +183,8 @@ export class Sim {
     this.dead = false;
     this.hitstop = 0;
     this.trauma = 0;
+    this.kickX = 0;
+    this.kickY = 0;
     for (const k of UPGRADE_POOL) this.stacks[k] = 0;
     this.player = this.freshPlayer();
     this.enemies = [];
@@ -202,6 +212,9 @@ export class Sim {
       fireCd: 0,
       novaCd: 2.4,
       regenAcc: 0,
+      flash: 0,
+      kbX: 0,
+      kbY: 0,
     };
   }
 
@@ -272,6 +285,8 @@ export class Sim {
   step(moveX: number, moveY: number, dt: number) {
     if (this.dead || this.won) return;
     this.events.length = 0;
+    this.present(dt);
+    if (!this.juiceEnabled) this.hitstop = 0;
     if (this.hitstop > 0) {
       this.hitstop = Math.max(0, this.hitstop - dt);
       return;
@@ -282,7 +297,22 @@ export class Sim {
       this.fixed(moveX, moveY, step);
       acc -= step;
     }
-    this.trauma = Math.max(0, this.trauma - dt * 1.8);
+    this.trauma = Math.max(0, this.trauma - dt * 1.85);
+  }
+
+  private present(dt: number) {
+    const p = this.player;
+    p.flash = Math.max(0, p.flash - dt);
+    const damp = Math.exp(-14 * dt);
+    p.kbX *= damp;
+    p.kbY *= damp;
+    this.kickX *= Math.exp(-9 * dt);
+    this.kickY *= Math.exp(-9 * dt);
+    for (const e of this.enemies) {
+      if (!e.alive) continue;
+      e.kbX *= damp;
+      e.kbY *= damp;
+    }
   }
 
   private fixed(moveX: number, moveY: number, dt: number) {
@@ -375,6 +405,8 @@ export class Sim {
     e.sepX = 0;
     e.sepY = 0;
     e.dashT = 0;
+    e.kbX = 0;
+    e.kbY = 0;
   }
 
   private acquireEnemy(): Actor {
@@ -396,6 +428,8 @@ export class Sim {
       sepX: 0,
       sepY: 0,
       dashT: 0,
+      kbX: 0,
+      kbY: 0,
     };
     this.enemies.push(e);
     return e;
@@ -535,7 +569,7 @@ export class Sim {
         const e = this.enemies[j]!;
         if (!e.alive) continue;
         if (Math.hypot(e.x - x, e.y - y) < e.r + 10 * st.area) {
-          this.hurtEnemy(e, dmg * FIXED_DT * 8, x, y);
+          this.hurtEnemy(e, dmg * FIXED_DT * 8, x, y, false);
         }
       }
     }
@@ -555,8 +589,8 @@ export class Sim {
       }
     }
     this.burst(p.x, p.y, 22, 0.55);
-    this.trauma = Math.min(1, this.trauma + 0.35);
-    this.hitstop = Math.max(this.hitstop, 0.05);
+    this.addTrauma(0.38, 0, 1);
+    this.freeze(0.055);
   }
 
   private spawnBullet(
@@ -621,7 +655,7 @@ export class Sim {
       if (b.fromEnemy) {
         if (p.invuln <= 0 && Math.hypot(b.x - p.x, b.y - p.y) < b.r + p.r) {
           b.alive = false;
-          this.hurtPlayer(b.dmg);
+          this.hurtPlayer(b.dmg, b.x, b.y);
         }
         continue;
       }
@@ -665,22 +699,57 @@ export class Sim {
     }
   }
 
-  private hurtEnemy(e: Actor, dmg: number, hx: number, hy: number) {
+  private hurtEnemy(e: Actor, dmg: number, hx: number, hy: number, juice = true) {
     if (!e.alive) return;
     e.hp -= dmg;
-    e.flash = 0.08;
     const k = Math.hypot(e.x - hx, e.y - hy) || 1;
-    e.x += ((e.x - hx) / k) * 6;
-    e.y += ((e.y - hy) / k) * 6;
-    this.float(`${Math.round(dmg)}`, e.x, e.y - 18, false);
-    this.events.push({ type: "hit" });
+    const nx = (e.x - hx) / k;
+    const ny = (e.y - hy) / k;
+    if (juice) {
+      e.flash = 0.1;
+      this.nudgeKb(e, nx * 13, ny * 13, 24);
+      this.float(`${Math.max(1, Math.round(dmg))}`, e.x, e.y - 18, dmg > 22);
+      this.events.push({ type: "hit" });
+      const heavy = e.kind === "boss" || e.kind === "elite";
+      this.addTrauma(heavy ? 0.18 : 0.08, nx, ny);
+      if (heavy) this.freeze(0.045);
+    } else {
+      e.flash = Math.max(e.flash, 0.05);
+    }
     if (e.hp <= 0) {
       e.alive = false;
       this.kills += 1;
       this.dropXp(e);
       this.burst(e.x, e.y, e.kind === "boss" ? 36 : 10, e.kind === "boss" ? 0.9 : 0.35);
-      this.trauma = Math.min(1, this.trauma + (e.kind === "boss" ? 0.7 : 0.12));
-      if (e.kind === "boss" || e.kind === "elite") this.hitstop = Math.max(this.hitstop, 0.07);
+      this.addTrauma(e.kind === "boss" ? 0.72 : e.kind === "elite" ? 0.32 : 0.14, nx, ny);
+      this.freeze(e.kind === "boss" ? 0.1 : e.kind === "elite" ? 0.07 : 0.04);
+    }
+  }
+
+  private addTrauma(amount: number, nx: number, ny: number) {
+    if (!this.juiceEnabled) return;
+    this.trauma = Math.min(1, this.trauma + amount);
+    this.kickX += -nx * amount * 20;
+    this.kickY += -ny * amount * 20;
+    const m = Math.hypot(this.kickX, this.kickY);
+    if (m > 16) {
+      this.kickX = (this.kickX / m) * 16;
+      this.kickY = (this.kickY / m) * 16;
+    }
+  }
+
+  private freeze(seconds: number) {
+    if (!this.juiceEnabled) return;
+    this.hitstop = Math.max(this.hitstop, seconds);
+  }
+
+  private nudgeKb(a: { kbX: number; kbY: number }, dx: number, dy: number, cap: number) {
+    a.kbX += dx;
+    a.kbY += dy;
+    const m = Math.hypot(a.kbX, a.kbY);
+    if (m > cap) {
+      a.kbX = (a.kbX / m) * cap;
+      a.kbY = (a.kbY / m) * cap;
     }
   }
 
@@ -746,20 +815,25 @@ export class Sim {
       if (!e.alive) continue;
       const def = ENEMIES[e.kind];
       if (Math.hypot(e.x - p.x, e.y - p.y) < e.r + p.r - 2) {
-        this.hurtPlayer(def.touch * (1 - st.armor));
+        this.hurtPlayer(def.touch * (1 - st.armor), e.x, e.y);
         return;
       }
     }
   }
 
-  private hurtPlayer(raw: number) {
+  private hurtPlayer(raw: number, hx: number, hy: number) {
     const p = this.player;
     if (p.invuln > 0 || this.dead) return;
     const dmg = Math.max(2, raw);
     p.hp -= dmg;
     p.invuln = 0.55;
-    this.trauma = Math.min(1, this.trauma + 0.45);
-    this.hitstop = Math.max(this.hitstop, 0.06);
+    p.flash = 0.14;
+    const k = Math.hypot(p.x - hx, p.y - hy) || 1;
+    const nx = (p.x - hx) / k;
+    const ny = (p.y - hy) / k;
+    this.nudgeKb(p, nx * 18, ny * 18, 28);
+    this.addTrauma(0.52, -nx, -ny);
+    this.freeze(0.07);
     this.events.push({ type: "hurt" });
     if (p.hp <= 0) {
       p.hp = 0;
